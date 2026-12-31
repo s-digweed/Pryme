@@ -533,6 +533,29 @@ def write_status(channels, progs, run_count):
                   "status.json", "status_state.json", health=health)
 
 
+EXIT_COUNTRY_SERVICES = ("https://ipinfo.io/country",
+                         "https://ifconfig.co/country-iso",
+                         "https://ipapi.co/country/")
+
+
+def exit_country(attempts=3, pause=5):
+    """Country of the runner's exit IP -> (code, service, tries). Up to `attempts` rounds,
+    `pause` s apart; each round tries ipinfo.io, then ifconfig.co, then ipapi.co. Only a real
+    two-letter answer counts (an error page or rate-limit text is skipped). ("", "", n) if none."""
+    for n in range(1, attempts + 1):
+        for url in EXIT_COUNTRY_SERVICES:
+            try:
+                r = requests.get(url, timeout=8, headers={"User-Agent": "curl/8"})
+                cc = r.text.strip().upper()
+                if r.ok and len(cc) == 2 and cc.isalpha():
+                    return cc, url.split("/")[2], n
+            except Exception:
+                pass
+        if n < attempts:
+            time.sleep(pause)
+    return "", "", attempts
+
+
 def main():
     if USE_PROXY:
         print("Building proxy pool (verifying against Amazon)...")
@@ -541,11 +564,13 @@ def main():
             sys.exit(1)
         print(f"Pool: {len(WORKING_PROXIES)} proxies\n")
     else:
-        try:
-            cc = requests.get("https://ipinfo.io/country", timeout=8).text.strip()
-        except Exception:
-            cc = "?"
-        print(f"Direct mode (no proxy). Runner exit country: {cc}")
+        cc, svc, tries = exit_country()
+        if cc:
+            print(f"Direct mode (no proxy). Runner exit country: {cc} "
+                  f"(from {svc}, after {tries} {'try' if tries == 1 else 'tries'})")
+        else:
+            print(f"Direct mode (no proxy). Runner exit country: unknown "
+                  f"(no lookup service answered in {tries} tries)")
         if cc != "US":
             print("WARNING: exit is not US — the VPN tunnel is down or non-US; "
                   "Amazon will serve the wrong catalog.")
